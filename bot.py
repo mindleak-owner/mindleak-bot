@@ -227,18 +227,25 @@ def handle(uid, chat, text, has_photo=False, photo_id=None):
         states[uid] = ""
         return send_msg(chat, intent_meaning(text))
 
-    if st == "awaiting_photo" and has_photo:
+    # Any photo = OldMe (stateless, survives restarts/sleep)
+    if has_photo:
         if not use_credit(uid, "old"):
             states[uid] = ""
             return send_msg(chat, PAYWALL)
         send_msg(chat, "👴 Traveling to 2055... meeting your 80-year-old self...")
-        try: send_photo(chat, old_image(), "You at 80. 🥺")
-        except: pass
+        try:
+            res = send_photo(chat, old_image(), "You at 80. 🥺")
+            if not res.get("ok"):
+                print("sendPhoto failed:", res)
+                send_msg(chat, "⚠️ Image server was busy, but here is your letter anyway 👇")
+        except Exception as e:
+            print("old image error:", e)
+            send_msg(chat, "⚠️ Image server was busy, but here is your letter anyway 👇")
         states[uid] = ""
         return send_msg(chat, old_letter())
 
     if st == "awaiting_photo" and not has_photo:
-        return send_msg(chat, "Please send a SELFIE as a Photo (not text) 📸")
+        return send_msg(chat, "Please send a SELFIE as a Photo (not File) 📸\nTap 📎 > Photo > choose from gallery.")
 
     return send_msg(chat, "Tap one 👇\n🌙 Dream | 💬 Their Intent | 👴 Old Me")
 
@@ -270,10 +277,16 @@ def main():
                 if not chat: continue
                 txt = (msg.get("text") or msg.get("caption") or "").strip()
                 ph = msg.get("photo")
+                doc = msg.get("document") or {}
+                is_img_doc = isinstance(doc, dict) and str(doc.get("mime_type","")).startswith("image/")
                 if ph:
                     handle(uid, chat, txt or "", has_photo=True, photo_id=ph[-1]["file_id"])
+                elif is_img_doc:
+                    handle(uid, chat, txt or "", has_photo=True, photo_id=None)
                 elif txt:
                     handle(uid, chat, txt)
+                elif doc:
+                    send_msg(chat, "Please resend that as a Photo 📸\nTap 📎 > Photo (not File), then choose your selfie.")
         except Exception as e:
             print("loop error:", e); time.sleep(3)
 
